@@ -1,6 +1,6 @@
 from datetime import datetime, timezone
 from urllib.parse import urlsplit
-from flask import render_template, flash, redirect, url_for, request
+from flask import render_template, flash, redirect, url_for, request, abort
 from flask_login import login_user, logout_user, current_user, login_required
 import sqlalchemy as sa
 from app import app, db
@@ -37,7 +37,7 @@ def index():
         if posts.has_prev else None
     return render_template('index.html', title='Home', form=form,
                            posts=posts.items, next_url=next_url,
-                           prev_url=prev_url)
+                           prev_url=prev_url, delete_form=EmptyForm())
 
 
 @app.route('/explore')
@@ -52,7 +52,7 @@ def explore():
     prev_url = url_for('explore', page=posts.prev_num) \
         if posts.has_prev else None
     return render_template('index.html', title='Explore', posts=posts.items,
-                           next_url=next_url, prev_url=prev_url)
+                           next_url=next_url, prev_url=prev_url, delete_form=EmptyForm())
 
 
 @app.route('/login', methods=['GET', 'POST'])
@@ -142,7 +142,7 @@ def user(username):
         if posts.has_prev else None
     form = EmptyForm()
     return render_template('user.html', user=user, posts=posts.items,
-                           next_url=next_url, prev_url=prev_url, form=form)
+                           next_url=next_url, prev_url=prev_url, form=form, delete_form=EmptyForm())
 
 
 @app.route('/edit_profile', methods=['GET', 'POST'])
@@ -202,3 +202,32 @@ def unfollow(username):
         return redirect(url_for('user', username=username))
     else:
         return redirect(url_for('index'))
+
+@app.route('/edit_post/<int:id>', methods=['GET', 'POST'])
+@login_required
+def edit_post(id):
+    post = db.first_or_404(sa.select(Post).where(Post.id == id))
+    if post.author != current_user:
+        abort(403)
+    form = PostForm()
+    if form.validate_on_submit():
+        post.body = form.post.data
+        db.session.commit()
+        flash('Your post has been updated.')
+        return redirect(url_for('index'))
+    elif request.method == 'GET':
+        form.post.data = post.body
+    return render_template('edit_post.html', title='Edit Post', form=form)
+
+@app.route('/delete_post/<int:id>', methods=['POST'])
+@login_required
+def delete_post(id):
+    post = db.first_or_404(sa.select(Post).where(Post.id == id))
+    if post.author != current_user:
+        abort(403)
+    form = EmptyForm()
+    if form.validate_on_submit():
+        db.session.delete(post)
+        db.session.commit()
+        flash('Your post has been deleted.')
+    return redirect(url_for('index'))
